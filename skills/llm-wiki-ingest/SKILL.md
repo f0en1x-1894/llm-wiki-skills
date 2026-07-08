@@ -1,6 +1,6 @@
 ---
 name: llm-wiki-ingest
-description: This skill should be used when a user says "ingest this", "add to my wiki", "process this PDF/folder/URL", or drops a file into raw/sources/. It performs two-step chain-of-thought ingest — an analysis pass that extracts entities, concepts, arguments, and connections to the existing wiki, then a generation pass that writes a guaranteed source-summary page and merges entity and concept pages via a non-overwriting page-merge — guarded by a SHA256 content cache and a serial project-locked queue. It dispatches binary or structured sources to llm-wiki-parse, images to llm-wiki-vision (appending a Referenced Local Images section), and long sources through a chunk planner first, then distills and integrates knowledge across the whole wiki, updating the index, log, and overview.
+description: This skill should be used when a user says "ingest this", "ingest all", "add to my wiki", "process this PDF/folder/URL", or drops files into raw/sources/. It performs two-step chain-of-thought ingest — an analysis pass that extracts entities, concepts, arguments, and connections to the existing wiki, then a generation pass that writes a guaranteed source-summary page and merges entity and concept pages via a non-overwriting page-merge — guarded by a SHA256 content cache and a serial project-locked queue. For multiple sources at once it runs as a serial batch of subagents, one ingest per source, so per-source context stays isolated in each subagent. It dispatches binary or structured sources to llm-wiki-parse, images to llm-wiki-vision (appending a Referenced Local Images section), and long sources through a chunk planner first, then distills and integrates knowledge across the whole wiki, updating the index, log, and overview.
 ---
 
 # llm-wiki-ingest
@@ -212,3 +212,28 @@ concurrent LLM calls racing on the same pages.
 - **Save cache after success.** The final step of a successful job is
   `ingest_cache.py save` with the `filesWritten` list. Until this runs, the
   source is not considered ingested and a retry will redo the work.
+
+## Batch Ingest
+
+When a request targets multiple sources at once ("ingest all of raw/sources/",
+"process this folder", or `raw/sources/` has accumulated un-ingested files),
+orchestrate the sources as a serial batch rather than ingesting them all in one
+context. The batch driver is a thin loop; each source is ingested by a fresh
+subagent that follows this skill end-to-end (Before You Start -> cache check ->
+two-step flow -> save cache) for its one assigned source. The driver holds only
+the candidate list and per-source summaries — never source text, analysis JSON,
+or page contents — so batch ingest does not accumulate per-source context in the
+orchestrator.
+
+The hard rule is **serial dispatch**: spawn one subagent, wait for it to finish
+and save its cache, then spawn the next. Never run ingest subagents in
+parallel. The Queue Discipline above forbids concurrent ingest passes; parallel
+subagents would race on shared entity pages (merge collisions) and on the shared
+navigation files (`index.md` / `log.md` / `overview.md` / `dataVersion.json`),
+and the project lock is procedural so nothing would actually block them.
+Sequential dispatch is also what preserves incremental integration: each
+subagent reads the wiki as the previous one left it.
+
+The full procedure — discovering un-ingested sources in `raw/sources/`, the
+subagent contract, progress and failure handling, and the deferred
+parallel-analysis variant — is in `references/batch-orchestration.md`.
