@@ -70,6 +70,27 @@ each fallback is chosen only when the prior is unavailable.
 - **Web app** — `https://mineru.net/OpenSourceTools/Extractor` (no install, manual;
   not for automation).
 
+### Local files and uploads (all paths)
+
+Every integration path above accepts **local file paths** as well as URLs - a
+local source is never a dead end. The path string is the only input MCP and the
+SDK take; they do not carry binary blobs, so the file must exist on disk first
+(sources already live under `raw/`, so this is natural). Given a local path, the
+client uploads it to mineru.net via a two-step pre-signed-URL flow: request an
+upload URL from the API, then HTTP `PUT` the file bytes to it. The content
+therefore leaves the machine exactly as a URL submission would - the
+sensitive-document rule below applies to local files too, not only URLs.
+
+Two consequences worth encoding:
+
+- **stdio MCP runs locally** - the server process shares the filesystem and can
+  read any local path you pass. A **remote** (streamable-http) deployment cannot
+  read your local paths; in that topology only URLs work.
+- **Flash-mode limits can read as upload failures.** A local file over 10 MB /
+  20 pages in flash mode is rejected server-side, which surfaces like "the file
+  didn't upload." Switch to Precision Extract (token) for larger files, or fall
+  back to local `pdfplumber`.
+
 ### Selection rules
 
 Encode these rules in every parse decision:
